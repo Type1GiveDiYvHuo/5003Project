@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Logistics Portal V3.0 (Full Stack)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        :root { --sidebar-width: 260px; }
+        body { background-color: #f4f6f8; height: 100vh; font-family: 'Segoe UI', sans-serif; overflow-x: hidden; }
+
+        /* 登录页样式 */
+        .login-wrapper { height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #0d6efd 0%, #0dcaf0 100%); }
+        .login-card { width: 100%; max-width: 400px; padding: 2.5rem; border-radius: 15px; background: white; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+
+        /* 侧边栏样式 */
+        .sidebar { width: var(--sidebar-width); height: 100vh; position: fixed; top: 0; left: 0; background: #212529; color: white; padding-top: 1.5rem; z-index: 1000; transition: 0.3s; }
+        .main-content { margin-left: var(--sidebar-width); padding: 2rem; min-height: 100vh; transition: 0.3s; }
+        .nav-link { color: rgba(255,255,255,0.7); padding: 0.8rem 1.5rem; cursor: pointer; text-decoration: none; display: block; transition: 0.2s; }
+        .nav-link:hover { color: white; background: rgba(255,255,255,0.1); }
+        .nav-link.active { background: #0d6efd; color: white; border-left: 4px solid white; }
+
+        /* 货架容量进度条样式 */
+        .capacity-track { height: 6px; background-color: #e9ecef; border-radius: 3px; overflow: hidden; margin-top: 6px; }
+        .capacity-fill { height: 100%; transition: width 0.4s ease; }
+
+        /* 徽章与卡片 */
+        .parcel-badge { font-size: 0.8rem; border: 1px solid #dee2e6; background: #f8f9fa; padding: 5px 8px; border-radius: 6px; display: inline-flex; flex-direction: column; min-width: 80px; }
+        .card { border: none; box-shadow: 0 2px 12px rgba(0,0,0,0.04); border-radius: 10px; }
+        .card-header { background: white; border-bottom: 1px solid #f0f0f0; font-weight: 600; padding: 1rem 1.25rem; }
+
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .sidebar { transform: translateX(-100%); }
+            .main-content { margin-left: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="app">
+
+    <div v-if="!currentUser" class="login-wrapper">
+        <div class="login-card">
+            <div class="text-center mb-4">
+                <h3 class="fw-bold text-primary">📦 Logistics Hub</h3>
+                <p class="text-muted">Enterprise WMS Login</p>
+            </div>
+            <form @submit.prevent="login">
+                <div class="mb-3">
+                    <label class="form-label text-muted small fw-bold">USERNAME</label>
+                    <input v-model="loginForm.username" class="form-control form-control-lg" placeholder="admin" required>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label text-muted small fw-bold">PASSWORD</label>
+                    <input v-model="loginForm.password" type="password" class="form-control form-control-lg" placeholder="123" required>
+                </div>
+                <button class="btn btn-primary w-100 btn-lg fw-bold">LOGIN</button>
+            </form>
+            <div class="mt-4 pt-3 border-top text-center small text-muted">
+                Demo: <b>admin/123</b> (Manager), <b>courier1/123</b> (Courier), <b>client1/123</b> (Client)
+            </div>
+        </div>
+    </div>
+
+    <div v-else>
+        <div class="sidebar">
+            <div class="px-4 mb-4">
+                <h4 class="fw-bold m-0">TaskFlow</h4>
+                <small class="text-white-50" style="text-transform: uppercase; font-size: 0.7rem; letter-spacing: 1px;">
+                    {{ currentUser.role }} CONSOLE
+                </small>
+            </div>
+            <div class="px-4 mb-4 pb-3 border-bottom border-secondary">
+                <div class="d-flex align-items-center">
+                    <div class="rounded-circle bg-primary d-flex align-items-center justify-content-center text-white me-2" style="width: 35px; height: 35px; font-weight:bold;">
+                        {{ currentUser.full_name.charAt(0) }}
+                    </div>
+                    <div style="line-height: 1.1;">
+                        <div class="fw-bold fs-6">{{ currentUser.full_name }}</div>
+                        <small class="text-white-50" style="font-size: 0.75rem;">@{{ currentUser.username }}</small>
+                    </div>
+                </div>
+            </div>
+            <nav>
+                <a class="nav-link active">Dashboard</a>
+                <a class="nav-link" @click="logout">Sign Out</a>
+            </nav>
+        </div>
+
+        <div class="main-content">
+
+            <div v-if="currentUser.role === 'manager'">
+                <h2 class="mb-4 text-dark fw-bold">🏭 Warehouse Management</h2>
+
+                <div class="row g-4">
+                    <div class="col-md-6 col-xl-3">
+                        <div class="card h-100 border-primary border-top border-4">
+                            <div class="card-body">
+                                <h5 class="card-title text-primary mb-3">📥 Inbound Receive</h5>
+                                <form @submit.prevent="receiveParcel">
+                                    <div class="mb-2">
+                                        <input v-model="newParcel.parcel_id" class="form-control" placeholder="Parcel ID (e.g. P001)" required>
+                                    </div>
+                                    <div class="mb-2">
+                                        <input v-model="newParcel.tracking_number" class="form-control" placeholder="Tracking # (e.g. T100)" required>
+                                    </div>
+                                    <div class="mb-3">
+                                        <input v-model.number="newParcel.weight" type="number" step="0.1" class="form-control" placeholder="Weight (kg)" required>
+                                    </div>
+                                    <button class="btn btn-primary w-100">Scan & Check-in</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6 col-xl-3">
+                        <div class="card h-100 border-warning border-top border-4">
+                            <div class="card-body">
+                                <h5 class="card-title text-warning text-dark mb-3">🚚 Dispatch Courier</h5>
+                                <div class="mb-2">
+                                    <select v-model="selectedCourier" class="form-select">
+                                        <option value="" disabled selected>Select Courier...</option>
+                                        <option v-for="c in courierList" :value="c.id">{{ c.full_name }}</option>
+                                    </select>
+                                </div>
+                                <div class="mb-3">
+                                    <input v-model="dispatchParcelId" class="form-control" placeholder="Parcel ID to Dispatch">
+                                </div>
+                                <button @click="assignTask" class="btn btn-warning w-100">Assign & Dispatch</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-12">
+                        <div class="card">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span>📍 Shelf Inventory (Max 5 Items/Shelf)</span>
+                                <button @click="fetchLocations" class="btn btn-sm btn-outline-secondary">Refresh Data</button>
+                            </div>
+                            <div class="card-body p-0">
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width: 15%">Location</th>
+                                                <th style="width: 20%">Capacity</th>
+                                                <th style="width: 65%">Stored Parcels</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr v-for="loc in locations" :key="loc.location_id">
+                                                <td>
+                                                    <div class="fw-bold text-dark">{{ loc.shelf_code }}-{{ loc.bin_code }}</div>
+                                                    <div class="text-muted small">ID: {{ loc.location_id }}</div>
+                                                </td>
+
+                                                <td>
+                                                    <div class="d-flex justify-content-between small fw-bold mb-1">
+                                                        <span :class="getCapacityColor(loc)">{{ loc.parcels ? loc.parcels.length : 0 }} / 5</span>
+                                                        <span v-if="(loc.parcels ? loc.parcels.length : 0) >= 5" class="badge bg-danger">FULL</span>
+                                                    </div>
+                                                    <div class="capacity-track">
+                                                        <div class="capacity-fill"
+                                                             :class="(loc.parcels && loc.parcels.length >= 5) ? 'bg-danger' : 'bg-success'"
+                                                             :style="{width: ((loc.parcels ? loc.parcels.length : 0) / 5 * 100) + '%'}">
+                                                        </div>
+                                                    </div>
+                                                </td>
+
+                                                <td>
+                                                    <div class="d-flex align-items-center flex-wrap gap-2">
+                                                        <div v-for="p in loc.parcels" :key="p.parcel_id" class="parcel-badge shadow-sm">
+                                                            <div class="fw-bold text-primary">{{ p.parcel_id }}</div>
+                                                            <div class="text-muted small" style="font-size: 0.7em;">{{ p.tracking_number }}</div>
+                                                        </div>
+
+                                                        <div v-if="!loc.parcels || loc.parcels.length < 5" class="d-flex ms-2">
+                                                            <input :id="'input-'+loc.location_id"
+                                                                   placeholder="PID"
+                                                                   class="form-control form-control-sm"
+                                                                   style="width: 80px; border-top-right-radius: 0; border-bottom-right-radius: 0;">
+                                                            <button @click="allocate(loc.location_id)"
+                                                                    class="btn btn-sm btn-outline-primary"
+                                                                    style="border-top-left-radius: 0; border-bottom-left-radius: 0;">+</button>
+                                                        </div>
+                                                        <span v-else class="text-muted small ms-2 fst-italic">No space left</span>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="currentUser.role === 'courier'">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <h2 class="fw-bold">🏍️ My Delivery Tasks</h2>
+                    <button @click="fetchMyTasks" class="btn btn-primary">Refresh List</button>
+                </div>
+
+                <div v-if="myTasks.length === 0" class="alert alert-success py-5 text-center">
+                    <h4 class="alert-heading">All Caught Up!</h4>
+                    <p>You have no pending deliveries assigned to you right now.</p>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-6 col-lg-4" v-for="task in myTasks" :key="task.parcel_id">
+                        <div class="card h-100" :class="{'border-success': task.current_status === 'delivered'}">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <h5 class="fw-bold m-0">{{ task.parcel_id }}</h5>
+                                    <span class="badge" :class="task.current_status === 'delivered' ? 'bg-success' : 'bg-warning text-dark'">
+                                        {{ task.current_status.replace(/_/g, ' ').toUpperCase() }}
+                                    </span>
+                                </div>
+                                <p class="text-muted small mb-3">Track: {{ task.tracking_number }}</p>
+
+                                <button v-if="task.current_status !== 'delivered'"
+                                        @click="markDelivered(task.parcel_id)"
+                                        class="btn btn-outline-success w-100">
+                                    ✅ Mark Delivered
+                                </button>
+                                <div v-else class="text-center text-success small fw-bold">
+                                    Delivery Completed
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="currentUser.role === 'customer'">
+                <div class="row justify-content-center mt-5">
+                    <div class="col-md-8 col-lg-6">
+                        <h2 class="text-center fw-bold mb-4">Track Your Shipment</h2>
+
+                        <div class="card p-4 shadow-sm mb-4">
+                            <div class="input-group input-group-lg">
+                                <input v-model="trackQuery" type="text" class="form-control" placeholder="Enter Tracking Number...">
+                                <button @click="trackParcel" class="btn btn-primary px-4">Search</button>
+                            </div>
+                        </div>
+
+                        <div v-if="trackResult" class="card border-primary">
+                            <div class="card-header bg-primary text-white">
+                                Tracking Details
+                            </div>
+                            <div class="card-body">
+                                <div class="row mb-2">
+                                    <div class="col-4 text-muted">Tracking #:</div>
+                                    <div class="col-8 fw-bold">{{ trackResult.tracking_number }}</div>
+                                </div>
+                                <div class="row mb-2">
+                                    <div class="col-4 text-muted">Status:</div>
+                                    <div class="col-8">
+                                        <span class="badge bg-info text-dark">{{ trackResult.status.toUpperCase() }}</span>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-4 text-muted">Last Location:</div>
+                                    <div class="col-8">{{ trackResult.location }}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-if="trackError" class="alert alert-danger text-center mt-3">
+                            ❌ Tracking number not found. Please verify and try again.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    const { createApp } = Vue
+
+    createApp({
+        data() {
+            return {
+                API_URL: 'http://localhost:8000', // 确保端口与 main.py 一致
+                currentUser: null,
+                loginForm: { username: '', password: '' },
+
+                // Manager Data
+                newParcel: { parcel_id: '', tracking_number: '', weight: 0 },
+                locations: [],
+                courierList: [],
+                selectedCourier: '',
+                dispatchParcelId: '',
+
+                // Courier Data
+                myTasks: [],
+
+                // Customer Data
+                trackQuery: '',
+                trackResult: null,
+                trackError: false
+            }
+        },
+        methods: {
+            // --- Auth Methods ---
+            async login() {
+                try {
+                    const res = await fetch(`${this.API_URL}/login`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(this.loginForm)
+                    });
+
+                    if (!res.ok) throw new Error("Login failed");
+                    this.currentUser = await res.json();
+
+                    // Auto-load data based on role
+                    if (this.currentUser.role === 'manager') {
+                        this.fetchLocations();
+                        this.fetchCouriers();
+                    } else if (this.currentUser.role === 'courier') {
+                        this.fetchMyTasks();
+                    }
+                } catch (e) {
+                    alert("Login Failed: Incorrect username or password.");
+                }
+            },
+            logout() {
+                this.currentUser = null;
+                this.loginForm = { username: '', password: '' };
+                this.resetState();
+            },
+            resetState() {
+                this.locations = [];
+                this.myTasks = [];
+                this.trackResult = null;
+                this.trackError = false;
+            },
+
+            // --- Manager Methods ---
+            async fetchLocations() {
+                const res = await fetch(`${this.API_URL}/warehouses`);
+                const warehouses = await res.json();
+                this.locations = warehouses.flatMap(w => w.locations);
+            },
+            async fetchCouriers() {
+                const res = await fetch(`${this.API_URL}/users/couriers`);
+                this.courierList = await res.json();
+            },
+            getCapacityColor(loc) {
+                const count = loc.parcels ? loc.parcels.length : 0;
+                if(count >= 5) return 'text-danger';
+                if(count >= 3) return 'text-warning text-dark';
+                return 'text-success';
+            },
+            async receiveParcel() {
+                try {
+                    // Defaulting sender/recipient IDs for demo
+                    const payload = { ...this.newParcel, sender_id: 1, recipient_id: 1 };
+                    const res = await fetch(`${this.API_URL}/parcels/`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+                    if(!res.ok) throw new Error();
+                    alert(`✅ Parcel ${this.newParcel.parcel_id} Received successfully!`);
+                    this.newParcel = { parcel_id: '', tracking_number: '', weight: 0 };
+                } catch(e) {
+                    alert("❌ Error: Tracking number might already exist.");
+                }
+            },
+            async allocate(locId) {
+                const inputId = 'input-' + locId;
+                const pid = document.getElementById(inputId).value.trim();
+
+                if(!pid) {
+                    alert("Please enter a Parcel ID");
+                    return;
+                }
+
+                try {
+                    const res = await fetch(`${this.API_URL}/parcels/${pid}/allocate/${locId}`, {
+                        method: 'POST'
+                    });
+
+                    if(!res.ok) {
+                        const errData = await res.json();
+                        throw new Error(errData.detail || "Allocation failed");
+                    }
+
+                    // Clear input and refresh view
+                    document.getElementById(inputId).value = '';
+                    await this.fetchLocations();
+                } catch(e) {
+                    alert(`❌ Failed: ${e.message}`);
+                }
+            },
+            async assignTask() {
+                if(!this.selectedCourier || !this.dispatchParcelId) {
+                    alert("Please select a courier and enter a Parcel ID");
+                    return;
+                }
+                try {
+                    const res = await fetch(`${this.API_URL}/parcels/${this.dispatchParcelId}/assign/${this.selectedCourier}`, {
+                        method: 'POST'
+                    });
+                    if(!res.ok) throw new Error();
+                    alert("✅ Task assigned to courier!");
+                    this.dispatchParcelId = '';
+                    this.fetchLocations(); // Refresh to show item removed from shelf
+                } catch(e) {
+                    alert("❌ Assign Failed: Check Parcel ID or Courier.");
+                }
+            },
+
+            // --- Courier Methods ---
+            async fetchMyTasks() {
+                const res = await fetch(`${this.API_URL}/my-tasks/${this.currentUser.id}`);
+                this.myTasks = await res.json();
+            },
+            async markDelivered(pid) {
+                if(!confirm("Confirm delivery for " + pid + "?")) return;
+                await fetch(`${this.API_URL}/parcels/${pid}/deliver`, {method: 'POST'});
+                this.fetchMyTasks();
+            },
+
+            // --- Customer Methods ---
+            async trackParcel() {
+                this.trackResult = null;
+                this.trackError = false;
+                try {
+                    const res = await fetch(`${this.API_URL}/track/${this.trackQuery}`);
+                    if(!res.ok) throw new Error();
+                    this.trackResult = await res.json();
+                } catch(e) {
+                    this.trackError = true;
+                }
+            }
+        }
+    }).mount('#app')
+</script>
+
+</body>
+</html>
